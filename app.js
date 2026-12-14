@@ -2,7 +2,7 @@
 const $=(s,root=document)=>root.querySelector(s), all=(s,root=document)=>Array.from(root.querySelectorAll(s));
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const two=n=>String(n).padStart(2,'0');
-const frame=$('#frame'),stage=$('#stage'),modal=$('#modal'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const frame=$('#frame'),stage=$('#stage'),modal=$('#modal');
 const paths={
  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  reload:'M20 6v5h-5M4 18v-5h5M20 11a8 8 0 0 0-14-5M4 13a8 8 0 0 0 14 5',
@@ -35,9 +35,8 @@ const sectionAccent=sec=>LIGHT_ACCENTS[sec?.start]||sec?.accent||'#0A6E7D';
 const files=n=>assets.filter(a=>a.slide_number===n);
 const current=n=>files(n)[selected[n]||0];
 function motion(el,frames,duration=500,delay=0,easing='cubic-bezier(.2,.78,.18,1)'){
- if(!el||reduce.matches)return;
- const a=el.animate(frames,{duration,delay,easing,fill:'backwards'});
- return a;
+ if(!el||typeof el.animate!=='function')return null;
+ try{return el.animate(frames,{duration,delay,easing,fill:'backwards'})}catch{return null}
 }
 function enter(el,dir=1,k=0){
  motion(el,[{opacity:0,transform:'translate('+dir*36+'px,18px) scale(.976)'},{opacity:1,transform:'none'}],545,55+k*54);
@@ -78,20 +77,35 @@ function switchFile(i){
  list.forEach((a,j)=>document.getElementById(a.placeholder_id).hidden=i!==j);
  updateInfo(page);enter(document.getElementById(list[i].placeholder_id));
 }
-async function inspect(a,available,token,direct=false){
- a.url=a.relative_path+'?v='+Date.now()+'-'+token;
+async function inspect(a,available,token,direct=false,bust=false){
+ a.url=bust?(a.relative_path+'?v='+Date.now()+'-'+token):a.relative_path;
  if(!direct&&!available.has(a.placeholder_id)){a.insertion_status='missing';refreshSlot(a);return}
- const status=await new Promise(resolve=>{
-  const node=document.createElement(a.media_type==='video'?'video':'img');
-  let done=false;
-  const finish=value=>{
-   if(done)return;done=true;clearTimeout(timeout);resolve(value);
-   if(node.tagName==='VIDEO'){node.removeAttribute('src');node.load()}
-  };
-  const timeout=setTimeout(()=>finish(direct?'missing':'unreadable'),12000);
-  node.onload=node.onloadeddata=()=>finish('available');
-  node.onerror=()=>finish(direct?'missing':'unreadable');node.preload='auto';node.muted=true;node.src=a.url;
- });
+ let status='missing';
+ if(direct){
+  try{
+   const res=await fetch(a.url,{method:'HEAD',cache:bust?'no-store':'default'});
+   status=res.ok?'available':'missing';
+  }catch{
+   status=await new Promise(resolve=>{
+    const node=new Image();
+    node.onload=()=>resolve('available');
+    node.onerror=()=>resolve('missing');
+    node.src=a.url;
+   });
+  }
+ }else{
+  status=await new Promise(resolve=>{
+   const node=document.createElement(a.media_type==='video'?'video':'img');
+   let done=false;
+   const finish=value=>{
+    if(done)return;done=true;clearTimeout(timeout);resolve(value);
+    if(node.tagName==='VIDEO'){node.removeAttribute('src');node.load()}
+   };
+   const timeout=setTimeout(()=>finish('available'),15000);
+   node.onload=node.onloadeddata=()=>finish('available');
+   node.onerror=()=>finish('unreadable');node.preload='auto';node.muted=true;node.src=a.url;
+  });
+ }
  a.insertion_status=status;refreshSlot(a)
 }
 async function rescan(show){
@@ -106,7 +120,7 @@ async function rescan(show){
    direct=true;
   }
   const queue=assets.slice();
-  await Promise.all(Array.from({length:5},async()=>{while(queue.length) await inspect(queue.shift(),available,token,direct)}));
+  await Promise.all(Array.from({length:6},async()=>{while(queue.length) await inspect(queue.shift(),available,token,direct,show)}));
   $('#refresh').title=countStatus()+' (R)';syncMonitor();if(show)report();
  }catch(e){for(const a of assets){if(a.insertion_status==='loading'){a.insertion_status='offline';refreshSlot(a)}}openPanel('error','Media scan unavailable','Check that the presentation is served over HTTP/HTTPS, then click Refresh Media.')}
  finally{busy=false;control.disabled=false;control.classList.remove('busy')}
@@ -201,10 +215,11 @@ function go(n,animate=true){
  if(clocks[page])pauseTimer(page);
  if(paceID)pace();
  all('video',previous).forEach(v=>v.pause());
- for(const el of activeFlights){el.getAnimations().forEach(a=>a.cancel());el.remove()}
+ for(const el of activeFlights){el.getAnimations?.().forEach(a=>a.cancel());el.remove()}
  activeFlights.clear();
  for(const el of pages.slice(1)){
-  el.getAnimations({subtree:true}).filter(a=>a.constructor.name==='Animation').forEach(a=>a.cancel());
+  el.getAnimations?.({subtree:true}).filter(a=>a.constructor.name==='Animation').forEach(a=>a.cancel());
+  el.classList.remove('leaving');
   if(el!==previous)el.hidden=true
  }
  const last=page;
@@ -213,12 +228,12 @@ function go(n,animate=true){
  next.hidden=false;next.inert=false;next.style.zIndex=2;next.style.setProperty('--accent',sectionAccent(section(page)));
  fit(next);
  history.replaceState(null,'','#'+page);
- if(initial||!animate||reduce.matches){
+ if(initial||!animate){
   if(previous!==next)previous.hidden=true;
   if(initial){all('[data-enter]',next).forEach((e,i)=>enter(e,1,i));motion($('.visual',next),[{opacity:0,transform:'scale(.78) rotate(-6deg)'},{opacity:1,transform:'none'}],950,120)}
   return;
  }
- previous.inert=true;previous.style.zIndex=1;
+ previous.inert=true;previous.style.zIndex=1;previous.classList.add('leaving');
  const matched=new Set();
  // FLIP uses screen rectangles, then converts distances back to slide units.
  const scale=frame.getBoundingClientRect().width/frame.offsetWidth;
@@ -227,7 +242,7 @@ function go(n,animate=true){
  if(section(last)!==section(page)){
   const glint=document.createElement('div');glint.className='glint';stage.append(glint);
   const wipe=motion(glint,[{transform:'translateX('+(-dir*110)+'%) skew(-22deg)',opacity:0},{opacity:.8,offset:.41},{transform:'translateX('+(dir*120)+'%) skew(-22deg)',opacity:0}],830);
-  wipe.onfinish=()=>glint.remove();
+  if(wipe)wipe.onfinish=()=>glint.remove(); else glint.remove();
  }
  for(const [from,to] of pairs){
   if(!from||!to||matched.has(to))continue;
@@ -243,7 +258,7 @@ function go(n,animate=true){
     frame.append(fly);activeFlights.add(fly);
     motion(from,[{opacity:0},{opacity:0}],345);
     const travel=motion(fly,[{transform:'none',opacity:1},{transform:'translate('+dx*.5+'px,'+(dy*.5-72)+'px) rotate(48deg) scale('+(.45+.04*b.width/a.width)+')',offset:.46,opacity:.72},{transform:'translate('+dx+'px,'+dy+'px) rotate(90deg) scale('+b.width/a.width+')',opacity:0}],790,0,'cubic-bezier(.56,0,.2,1)');
-    travel.onfinish=()=>{activeFlights.delete(fly);fly.remove()};
+    if(travel)travel.onfinish=()=>{activeFlights.delete(fly);fly.remove()}; else{activeFlights.delete(fly);fly.remove()}
    }
    continue;
   }
@@ -275,7 +290,8 @@ function go(n,animate=true){
  }
  // Retire the old layer only when its own exit has finished.
  const fade=motion(previous,[{opacity:1},{opacity:0}],305,0,'ease-in');
- fade.onfinish=()=>{if(previous!==pages[page])previous.hidden=true};
+ if(fade)fade.onfinish=()=>{previous.classList.remove('leaving');if(previous!==pages[page])previous.hidden=true};
+ else{previous.classList.remove('leaving');if(previous!==pages[page])previous.hidden=true}
  all('[data-enter],.head h1',previous).forEach((el,i)=>motion(el,[{transform:'none'},{transform:'translateX('+-dir*(45+i*6)+'px) scale(.96)',opacity:0}],255));
  all('[data-enter]',next).forEach((el,i)=>{
   if(el.querySelector('[data-morph]')&&matched.has($('.key',el))){
@@ -293,7 +309,7 @@ function go(n,animate=true){
 }
 function headingIsNew(a,b){return $('.eyebrow',a)?.textContent!==$('.eyebrow',b)?.textContent}
 function dismiss(){
- if(!modal.open||reduce.matches){closePanel();return}
+ if(!modal.open){closePanel();return}
  const was=mode,el=was==='focusView'?all('.item',pages[page])[focused]:null;
  let end='translateY(14px) scale(.96)';
  if(el){
@@ -302,6 +318,7 @@ function dismiss(){
  }
  const a=motion(modal,[{opacity:1,transform:'none'},{opacity:0,transform:end}],el?290:155,0,'cubic-bezier(.55,0,.78,.42)');
  if(a)a.onfinish=()=>{if(mode===was)closePanel()};
+ else closePanel();
 }
 function closePanel(){
  if(!modal.open)return;

@@ -368,7 +368,6 @@ dialog.map{width:min(1090px,94vw)}
 .resultlist small.ok{color:var(--safe)}
 .lightbox{width:min(1200px,95vw)}
 .lightbox img,.lightbox video{max-width:100%;width:100%;max-height:67vh;object-fit:contain}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
 @property --x{syntax:'<percentage>';inherits:true;initial-value:80%}
 @property --accent{syntax:'<color>';inherits:true;initial-value:#0A6E7D}
@@ -482,6 +481,11 @@ body.fluid .slide{
  padding:clamp(16px,3vw,28px) clamp(14px,3.5vw,32px) clamp(20px,3vw,28px);
  gap:16px;
  --size:clamp(15px,2.1vw,19px);
+}
+body.fluid .slide.leaving{
+ position:absolute;
+ inset:0;
+ pointer-events:none;
 }
 body.fluid .head{flex-wrap:wrap;align-items:flex-start;gap:10px}
 body.fluid .head h1{font-size:clamp(24px,4.2vw,38px);letter-spacing:-1px;margin-top:6px}
